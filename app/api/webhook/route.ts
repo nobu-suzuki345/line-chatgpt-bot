@@ -5,7 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { WebhookEvent, TextMessage, ImageMessage } from '@line/bot-sdk';
-import { lineClient, replyTextMessage, getImageContent } from '@/lib/line';
+import { replyTextMessage, getImageContent } from '@/lib/line';
 import { chatWithGPT, chatWithImage } from '@/lib/openai';
 import {
   getConversationHistory,

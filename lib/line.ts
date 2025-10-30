@@ -4,20 +4,27 @@
 
 import { Client, ClientConfig } from '@line/bot-sdk';
 
-// LINE API設定
-const config: ClientConfig = {
-  channelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN || '',
-  channelSecret: process.env.LINE_CHANNEL_SECRET || '',
-};
+// LINEクライアントのインスタンス（遅延初期化）
+let lineClientInstance: Client | null = null;
 
-// LINEクライアントを作成
-export const lineClient = new Client(config);
+// LINEクライアントを取得（必要な時に初期化）
+function getLineClient(): Client {
+  if (!lineClientInstance) {
+    const config: ClientConfig = {
+      channelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN || '',
+      channelSecret: process.env.LINE_CHANNEL_SECRET || '',
+    };
+    lineClientInstance = new Client(config);
+  }
+  return lineClientInstance;
+}
 
 /**
  * テキストメッセージを返信
  */
 export async function replyTextMessage(replyToken: string, text: string) {
-  return await lineClient.replyMessage(replyToken, {
+  const client = getLineClient();
+  return await client.replyMessage(replyToken, {
     type: 'text',
     text: text,
   });
@@ -27,7 +34,8 @@ export async function replyTextMessage(replyToken: string, text: string) {
  * 画像メッセージの内容を取得
  */
 export async function getImageContent(messageId: string): Promise<Buffer> {
-  const stream = await lineClient.getMessageContent(messageId);
+  const client = getLineClient();
+  const stream = await client.getMessageContent(messageId);
   const chunks: Buffer[] = [];
   
   return new Promise((resolve, reject) => {
@@ -49,7 +57,8 @@ export async function getImageContent(messageId: string): Promise<Buffer> {
  * プッシュメッセージを送信（通知用など）
  */
 export async function pushTextMessage(userId: string, text: string) {
-  return await lineClient.pushMessage(userId, {
+  const client = getLineClient();
+  return await client.pushMessage(userId, {
     type: 'text',
     text: text,
   });
