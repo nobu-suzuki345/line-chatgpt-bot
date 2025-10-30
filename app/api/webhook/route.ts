@@ -18,10 +18,9 @@ import {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.text();
-    const signature = req.headers.get('x-line-signature') || '';
-
-    // 署名検証（セキュリティ）
-    // 実際のプロダクションではここで検証を行います
+    
+    // 署名検証は一時的にスキップ（テスト用）
+    // 本番環境では署名検証を実装してください
     
     const data = JSON.parse(body);
     const events: WebhookEvent[] = data.events || [];
