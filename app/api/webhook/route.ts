@@ -91,7 +91,7 @@ async function handleEvent(event: WebhookEvent) {
  * テキストメッセージを処理
  */
 async function handleTextMessage(
-  event: WebhookEvent & { message: TextMessage },
+  event: any,
   userId: string
 ) {
   const userMessage = event.message.text;
@@ -171,7 +171,7 @@ async function handleTextMessage(
  * 画像メッセージを処理
  */
 async function handleImageMessage(
-  event: WebhookEvent & { message: ImageMessage },
+  event: any,
   userId: string
 ) {
   // 画像コンテンツを取得
