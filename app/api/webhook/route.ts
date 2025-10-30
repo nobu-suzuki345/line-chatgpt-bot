@@ -1,0 +1,194 @@
+/**
+ * LINE Webhook エンドポイント
+ * LINEからのメッセージを受信し、ChatGPTで応答
+ */
+
+import { NextRequest, NextResponse } from 'next/server';
+import { WebhookEvent, TextMessage, ImageMessage } from '@line/bot-sdk';
+import { lineClient, replyTextMessage, getImageContent } from '@/lib/line';
+import { chatWithGPT, chatWithImage } from '@/lib/openai';
+import {
+  getConversationHistory,
+  addMessage,
+  canSendMessage,
+  incrementMessageCount,
+  getRemainingMessages,
+} from '@/lib/memory';
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.text();
+    const signature = req.headers.get('x-line-signature') || '';
+
+    // 署名検証（セキュリティ）
+    // 実際のプロダクションではここで検証を行います
+    
+    const data = JSON.parse(body);
+    const events: WebhookEvent[] = data.events || [];
+
+    // 各イベントを処理
+    await Promise.all(events.map(handleEvent));
+
+    return NextResponse.json({ status: 'ok' });
+  } catch (error) {
+    console.error('Webhook Error:', error);
+    return NextResponse.json(
+      { error: 'Internal Server Error' },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * イベントを処理
+ */
+async function handleEvent(event: WebhookEvent) {
+  // メッセージイベント以外は無視
+  if (event.type !== 'message') {
+    return;
+  }
+
+  const userId = event.source.userId;
+  if (!userId) {
+    return;
+  }
+
+  // 使用制限チェック
+  if (!canSendMessage(userId)) {
+    await replyTextMessage(
+      event.replyToken,
+      `⚠️ 本日の利用上限に達しました。\n明日また使ってください！\n\n現在の設定: ${process.env.MAX_MESSAGES_PER_DAY || 50}メッセージ/日`
+    );
+    return;
+  }
+
+  try {
+    // テキストメッセージの処理
+    if (event.message.type === 'text') {
+      await handleTextMessage(event, userId);
+    }
+    // 画像メッセージの処理
+    else if (event.message.type === 'image') {
+      await handleImageMessage(event, userId);
+    }
+    // その他のメッセージタイプ
+    else {
+      await replyTextMessage(
+        event.replyToken,
+        'すみません、テキストと画像のみ対応しています。'
+      );
+    }
+  } catch (error) {
+    console.error('Event handling error:', error);
+    await replyTextMessage(
+      event.replyToken,
+      'エラーが発生しました。もう一度お試しください。'
+    );
+  }
+}
+
+/**
+ * テキストメッセージを処理
+ */
+async function handleTextMessage(
+  event: WebhookEvent & { message: TextMessage },
+  userId: string
+) {
+  const userMessage = event.message.text;
+
+  // 特殊コマンド: 統計情報
+  if (userMessage === '/stats') {
+    const remaining = getRemainingMessages(userId);
+    const history = getConversationHistory(userId);
+    await replyTextMessage(
+      event.replyToken,
+      `📊 あなたの統計:\n\n` +
+        `今日の残りメッセージ数: ${remaining}\n` +
+        `会話履歴: ${history.length / 2}往復`
+    );
+    return;
+  }
+
+  // 特殊コマンド: ヘルプ
+  if (userMessage === '/help') {
+    await replyTextMessage(
+      event.replyToken,
+      `🤖 LINE ChatGPT Bot\n\n` +
+        `使い方:\n` +
+        `- 普通にメッセージを送るとChatGPTが返答します\n` +
+        `- 画像を送ると内容を説明します\n` +
+        `- /stats で統計を表示\n` +
+        `- /help でこのヘルプを表示\n\n` +
+        `制限: ${process.env.MAX_MESSAGES_PER_DAY || 50}メッセージ/日`
+    );
+    return;
+  }
+
+  // 会話履歴を取得
+  const history = getConversationHistory(userId);
+
+  // メッセージを追加
+  addMessage(userId, 'user', userMessage);
+
+  // ChatGPTに送信するメッセージを構築
+  const messages = [
+    {
+      role: 'system' as const,
+      content: 'あなたは親切で役立つAIアシスタントです。日本語で簡潔に答えてください。',
+    },
+    ...history.map((msg) => ({
+      role: msg.role,
+      content: msg.content,
+    })),
+    {
+      role: 'user' as const,
+      content: userMessage,
+    },
+  ];
+
+  // ChatGPTから返答を取得
+  const reply = await chatWithGPT(messages);
+
+  // 返答を保存
+  addMessage(userId, 'assistant', reply);
+
+  // 使用回数をインクリメント
+  incrementMessageCount(userId);
+
+  // 残りメッセージ数を取得
+  const remaining = getRemainingMessages(userId);
+
+  // 返信（残りメッセージ数も表示）
+  let replyText = reply;
+  if (remaining <= 10) {
+    replyText += `\n\n⚠️ 今日の残り: ${remaining}メッセージ`;
+  }
+
+  await replyTextMessage(event.replyToken, replyText);
+}
+
+/**
+ * 画像メッセージを処理
+ */
+async function handleImageMessage(
+  event: WebhookEvent & { message: ImageMessage },
+  userId: string
+) {
+  // 画像コンテンツを取得
+  const imageBuffer = await getImageContent(event.message.id);
+  const imageBase64 = imageBuffer.toString('base64');
+
+  // ChatGPT（画像認識）で処理
+  const reply = await chatWithImage('この画像について説明してください。', imageBase64);
+
+  // 会話履歴に保存
+  addMessage(userId, 'user', '[画像を送信]');
+  addMessage(userId, 'assistant', reply);
+
+  // 使用回数をインクリメント
+  incrementMessageCount(userId);
+
+  // 返信
+  await replyTextMessage(event.replyToken, reply);
+}
+
