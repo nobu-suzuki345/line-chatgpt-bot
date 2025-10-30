@@ -25,12 +25,10 @@ export async function chatWithGPT(messages: Message[]): Promise<string> {
       max_completion_tokens: 16000,
     });
 
-    console.log('OpenAI Response:', JSON.stringify(response, null, 2));
-    
     const content = response.choices[0]?.message?.content;
     
     if (!content) {
-      console.error('Empty response from OpenAI:', response);
+      console.error('Empty response from OpenAI - reasoning_tokens:', response.usage?.completion_tokens_details?.reasoning_tokens);
       return 'すみません、応答を生成できませんでした。';
     }
     

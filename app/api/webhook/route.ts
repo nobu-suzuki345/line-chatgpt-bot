@@ -18,9 +18,28 @@ import {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.text();
+    const signature = req.headers.get('x-line-signature');
+
+    // 署名検証
+    if (!signature) {
+      console.error('No signature provided');
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    // LINE SDKの署名検証を使用
+    const channelSecret = process.env.LINE_CHANNEL_SECRET || '';
     
-    // 署名検証は一時的にスキップ（テスト用）
-    // 本番環境では署名検証を実装してください
+    // 署名を検証（LINEからのリクエストか確認）
+    const crypto = require('crypto');
+    const hash = crypto
+      .createHmac('SHA256', channelSecret)
+      .update(body)
+      .digest('base64');
+
+    if (hash !== signature) {
+      console.error('Invalid signature');
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
     
     const data = JSON.parse(body);
     const events: WebhookEvent[] = data.events || [];
