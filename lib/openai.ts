@@ -4,6 +4,7 @@
 
 import OpenAI from 'openai';
 import type { ReasoningEffort } from 'openai/resources/shared';
+import { formatFields, maskSecrets } from './log';
 
 // 使うモデル（環境変数 OPENAI_MODEL で変更可。未設定なら gpt-6-luna）
 const OPENAI_MODEL = process.env.OPENAI_MODEL?.trim() || 'gpt-6-luna';
@@ -13,10 +14,79 @@ const OPENAI_MODEL = process.env.OPENAI_MODEL?.trim() || 'gpt-6-luna';
 const OPENAI_REASONING_EFFORT = (process.env.OPENAI_REASONING_EFFORT?.trim() ||
   'low') as ReasoningEffort;
 
+// OpenAI の返事を待つ時間の上限（1回あたり）と、失敗したときのやり直し回数
+// LINE の返信は受け取ってから約1分以内に送る必要があるので、待ちすぎないようにする
+// （いちばん長くても 20秒 × 2回 ＋ 少しの間隔 で諦めて、エラーの返事を送る）
+const OPENAI_TIMEOUT_MS = 20_000;
+const OPENAI_MAX_RETRIES = 1;
+
 // OpenAIクライアントを作成
 export const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY || '',
+  timeout: OPENAI_TIMEOUT_MS,
+  maxRetries: OPENAI_MAX_RETRIES,
 });
+
+/**
+ * OpenAI のエラーを種類ごとに分ける
+ */
+export function classifyOpenAIError(error: unknown): { kind: string; label: string } {
+  // タイムアウトは「接続できない」の一種なので、先に調べる
+  if (error instanceof OpenAI.APIConnectionTimeoutError) {
+    return { kind: 'timeout', label: 'タイムアウト（OpenAI から時間内に返事がありません）' };
+  }
+  if (error instanceof OpenAI.APIConnectionError) {
+    return { kind: 'connection_error', label: 'OpenAI に接続できません' };
+  }
+  if (error instanceof OpenAI.AuthenticationError) {
+    return { kind: 'invalid_api_key', label: 'APIキーが無効です（未設定・間違い・削除済みの可能性）' };
+  }
+  if (
+    error instanceof OpenAI.NotFoundError ||
+    (error instanceof OpenAI.APIError && error.code === 'model_not_found')
+  ) {
+    return { kind: 'model_unavailable', label: 'モデルが使えません（廃止・名前違いの可能性）' };
+  }
+  if (error instanceof OpenAI.RateLimitError) {
+    return error.code === 'insufficient_quota'
+      ? { kind: 'quota_exceeded', label: '利用枠切れです（残高不足・利用上限）' }
+      : { kind: 'rate_limited', label: '回数制限にかかりました（短い時間に送りすぎ）' };
+  }
+  if (error instanceof OpenAI.PermissionDeniedError) {
+    return { kind: 'permission_denied', label: 'このモデルや機能を使う権限がありません' };
+  }
+  if (error instanceof OpenAI.BadRequestError) {
+    return { kind: 'bad_request', label: '送った内容が受け付けられませんでした（設定値や画像を確認）' };
+  }
+  if (error instanceof OpenAI.InternalServerError) {
+    return { kind: 'openai_server_error', label: 'OpenAI 側の障害です' };
+  }
+  return { kind: 'unknown', label: '想定外のエラーです' };
+}
+
+/**
+ * OpenAI のエラーを、種類が分かる1行のログにする
+ * （APIキーと利用者のメッセージの中身は残さない）
+ */
+function logOpenAIError(where: 'chat' | 'image', error: unknown): void {
+  const { kind, label } = classifyOpenAIError(error);
+  const apiError = error instanceof OpenAI.APIError ? error : undefined;
+
+  console.error(
+    `[OpenAI] ${label} ` +
+      formatFields({
+        kind,
+        where,
+        model: OPENAI_MODEL,
+        effort: OPENAI_REASONING_EFFORT,
+        status: apiError?.status,
+        code: apiError?.code,
+        param: apiError?.param,
+        request_id: apiError?.request_id,
+        message: error instanceof Error ? maskSecrets(error.message) : maskSecrets(String(error)),
+      })
+  );
+}
 
 interface Message {
   role: 'user' | 'assistant' | 'system';
@@ -44,7 +114,7 @@ export async function chatWithGPT(messages: Message[]): Promise<string> {
     
     return content;
   } catch (error) {
-    console.error('OpenAI API Error:', error);
+    logOpenAIError('chat', error);
     throw new Error('ChatGPTとの通信中にエラーが発生しました。');
   }
 }
@@ -82,7 +152,7 @@ export async function chatWithImage(
 
     return response.choices[0]?.message?.content || '画像を認識できませんでした。';
   } catch (error) {
-    console.error('OpenAI Vision API Error:', error);
+    logOpenAIError('image', error);
     throw new Error('画像認識中にエラーが発生しました。');
   }
 }

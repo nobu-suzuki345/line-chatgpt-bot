@@ -5,8 +5,9 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { WebhookEvent, TextMessage, ImageMessage } from '@line/bot-sdk';
-import { replyTextMessage, getImageContent } from '@/lib/line';
+import { replyTextMessage, getImageContent, showLoadingAnimation } from '@/lib/line';
 import { chatWithGPT, chatWithImage } from '@/lib/openai';
+import { describeError } from '@/lib/log';
 import {
   getConversationHistory,
   addMessage,
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ status: 'ok' });
   } catch (error) {
-    console.error('Webhook Error:', error);
+    console.error('Webhook Error:', describeError(error));
     return NextResponse.json(
       { error: 'Internal Server Error' },
       { status: 500 }
@@ -97,11 +98,16 @@ async function handleEvent(event: WebhookEvent) {
       );
     }
   } catch (error) {
-    console.error('Event handling error:', error);
-    await replyTextMessage(
-      event.replyToken,
-      'エラーが発生しました。もう一度お試しください。'
-    );
+    console.error('Event handling error:', describeError(error));
+    try {
+      await replyTextMessage(
+        event.replyToken,
+        'エラーが発生しました。もう一度お試しください。'
+      );
+    } catch (replyError) {
+      // 返信の有効期限切れなどで、エラーの返事も送れなかった
+      console.error('Error reply failed:', describeError(replyError));
+    }
   }
 }
 
@@ -142,15 +148,15 @@ async function handleTextMessage(
     return;
   }
 
-  // 会話履歴を取得
-  const history = getConversationHistory(userId);
+  // 「入力中…」を表示（1対1のトークのときだけ使える）
+  if (event.source.type === 'user') {
+    await showLoadingAnimation(userId);
+  }
 
-  // メッセージを追加
-  addMessage(userId, 'user', userMessage);
+  // 会話履歴から最新1往復（2メッセージ）を取り出す
+  // ※ 今回のメッセージを履歴に入れる前に取り出す（同じ質問が2回 AI に渡らないように）
+  const recentHistory = getConversationHistory(userId).slice(-2);
 
-  // ChatGPTに送信するメッセージを構築（最新1往復のみ）
-  const recentHistory = history.slice(-2); // 最新1往復（2メッセージ）のみ
-  
   const messages = [
     {
       role: 'system' as const,
@@ -169,7 +175,8 @@ async function handleTextMessage(
   // ChatGPTから返答を取得
   const reply = await chatWithGPT(messages);
 
-  // 返答を保存
+  // 質問と返答を履歴に保存（返答が取れたときだけ）
+  addMessage(userId, 'user', userMessage);
   addMessage(userId, 'assistant', reply);
 
   // 使用回数をインクリメント
@@ -194,6 +201,11 @@ async function handleImageMessage(
   event: any,
   userId: string
 ) {
+  // 「入力中…」を表示（1対1のトークのときだけ使える）
+  if (event.source.type === 'user') {
+    await showLoadingAnimation(userId);
+  }
+
   // 画像コンテンツを取得
   const imageBuffer = await getImageContent(event.message.id);
   const imageBase64 = imageBuffer.toString('base64');

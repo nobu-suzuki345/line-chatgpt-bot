@@ -47,19 +47,20 @@ function getUserData(userId: string): UserData {
 }
 
 /**
- * 今日の日付を取得（YYYY-MM-DD形式）
+ * 今日の日付を日本時間で取得（YYYY-MM-DD形式）
+ * 日本には夏時間がないので、UTC に9時間足せば日本時間になる
  */
-function getTodayDate(): string {
-  const now = new Date();
-  return now.toISOString().split('T')[0];
+export function getTodayDate(now: Date = new Date()): string {
+  const japanTime = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  return japanTime.toISOString().split('T')[0];
 }
 
 /**
- * 会話履歴を取得
+ * 会話履歴を取得（コピーを返す。呼び出し側で変えても保存中の履歴は変わらない）
  */
 export function getConversationHistory(userId: string): Message[] {
   const userData = getUserData(userId);
-  return userData.messages;
+  return [...userData.messages];
 }
 
 /**
