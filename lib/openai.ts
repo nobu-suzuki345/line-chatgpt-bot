@@ -3,6 +3,15 @@
  */
 
 import OpenAI from 'openai';
+import type { ReasoningEffort } from 'openai/resources/shared';
+
+// 使うモデル（環境変数 OPENAI_MODEL で変更可。未設定なら gpt-6-luna）
+const OPENAI_MODEL = process.env.OPENAI_MODEL?.trim() || 'gpt-6-luna';
+
+// 答える前に考える量（環境変数 OPENAI_REASONING_EFFORT で変更可。未設定なら low）
+// SDK の型は low / medium / high だけだが、API は none なども受け付けるので型を合わせている
+const OPENAI_REASONING_EFFORT = (process.env.OPENAI_REASONING_EFFORT?.trim() ||
+  'low') as ReasoningEffort;
 
 // OpenAIクライアントを作成
 export const openai = new OpenAI({
@@ -20,7 +29,8 @@ interface Message {
 export async function chatWithGPT(messages: Message[]): Promise<string> {
   try {
     const response = await openai.chat.completions.create({
-      model: 'gpt-5-nano',
+      model: OPENAI_MODEL,
+      reasoning_effort: OPENAI_REASONING_EFFORT,
       messages: messages,
       max_completion_tokens: 16000,
     });
@@ -40,7 +50,7 @@ export async function chatWithGPT(messages: Message[]): Promise<string> {
 }
 
 /**
- * 画像付きでチャット（GPT-5 nanoの画像認識機能）
+ * 画像付きでチャット（画像認識）
  */
 export async function chatWithImage(
   text: string,
@@ -48,7 +58,8 @@ export async function chatWithImage(
 ): Promise<string> {
   try {
     const response = await openai.chat.completions.create({
-      model: 'gpt-5-nano',
+      model: OPENAI_MODEL,
+      reasoning_effort: OPENAI_REASONING_EFFORT,
       messages: [
         {
           role: 'user',
