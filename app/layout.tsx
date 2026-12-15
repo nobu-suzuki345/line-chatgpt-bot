@@ -2,8 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'LINE ChatGPT Bot',
-  description: 'GPT-5 nanoを使ったLINEチャットボット',
+  title: 'LINE Bot',
+  // 検索結果に出さない（BOT のサーバーなので、人に見せるページではない）
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({

@@ -1,7 +1,7 @@
 {
   "name": "line-chatgpt-bot",
   "version": "1.0.0",
-  "description": "LINE ChatGPT Bot with GPT-5 nano",
+  "description": "LINE ChatGPT Bot with GPT-6 Luna",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

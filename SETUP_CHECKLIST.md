@@ -21,6 +21,8 @@
   - URL: https://vercel.com/
   - GitHubアカウントで連携推奨
 
+- [ ] Node.js 20.9 以上をインストール（Next.js 16 の要件）
+
 ---
 
 ## 🔧 ローカル開発
@@ -41,6 +43,8 @@ npm install
 - [ ] `OPENAI_API_KEY` を設定
 - [ ] `MAX_MESSAGES_PER_DAY` を設定（デフォルト: 50）
 - [ ] `MAX_CONVERSATION_HISTORY` を設定（デフォルト: 5）
+- [ ] （任意）`OPENAI_MODEL` を設定（デフォルト: gpt-6-luna）
+- [ ] （任意）`OPENAI_REASONING_EFFORT` を設定（デフォルト: low）
 
 ⚠️ **重要**: `.env.local` は絶対にGitにコミットしないでください
 
@@ -76,16 +80,17 @@ git push -u origin main
 
 - [ ] Vercelダッシュボードで "Import Project"
 - [ ] GitHubリポジトリを選択
-- [ ] **環境変数を全環境に設定**（重要！）:
-  - [ ] `LINE_CHANNEL_ACCESS_TOKEN` → ☑ Production, Preview, Development
-  - [ ] `LINE_CHANNEL_SECRET` → ☑ Production, Preview, Development
-  - [ ] `OPENAI_API_KEY` → ☑ Production, Preview, Development
-  - [ ] `MAX_MESSAGES_PER_DAY` (50) → ☑ 全環境
-  - [ ] `MAX_CONVERSATION_HISTORY` (5) → ☑ 全環境
+- [ ] **環境変数を設定**（重要！）:
+  - [ ] `LINE_CHANNEL_ACCESS_TOKEN` → Secret 型 / ☑ Production
+  - [ ] `LINE_CHANNEL_SECRET` → Secret 型 / ☑ Production
+  - [ ] `OPENAI_API_KEY` → Secret 型 / ☑ Production
+  - [ ] `MAX_MESSAGES_PER_DAY` (50) → ☑ Production
+  - [ ] `MAX_CONVERSATION_HISTORY` (5) → ☑ Production
+  - [ ] （任意）`OPENAI_MODEL` (gpt-6-luna)・`OPENAI_REASONING_EFFORT` (low) → ☑ Production
 - [ ] "Deploy" をクリック
 - [ ] デプロイ成功を確認
 
-⚠️ **重要**: 環境変数は必ず全環境（Production, Preview, Development）にチェックを入れてください
+💡 Webhook URL にプレビューの URL を使うときは Preview にも、ローカルで `vercel env pull` を使うときは Development にも設定してください
 
 ### 7. デプロイURLを確認
 
@@ -121,13 +126,13 @@ git push -u origin main
 - [ ] "Messaging API" タブを開く
 - [ ] "Channel access token" セクションで "Issue" をクリック
 - [ ] トークンをコピー
-- [ ] Vercelの環境変数に設定
+- [ ] Vercelの環境変数に設定（Secret 型）
 
 ### 11. Channel Secret取得
 
 - [ ] "Basic settings" タブを開く
 - [ ] "Channel secret" をコピー
-- [ ] Vercelの環境変数に設定
+- [ ] Vercelの環境変数に設定（Secret 型）
 
 ### 12. Webhook URL設定
 
@@ -166,6 +171,7 @@ git push -u origin main
 
 **テスト1: 基本的な会話**
 - [ ] LINEで「こんにちは」と送信
+- [ ] 「…」（入力中）が表示される
 - [ ] ボットから返信が来る（数秒〜10秒程度）
 
 **テスト2: 会話の記憶**
@@ -207,21 +213,25 @@ git push -u origin main
 
 ## 🐛 トラブルシューティング
 
+### 「エラーが発生しました」と返ってくる
+
+**確認方法**: Vercel の Logs で `[OpenAI]` を検索すると、原因（モデルの廃止・APIキーの無効・利用枠切れ・タイムアウトなど）が1行で記録されています
+
 ### ビルドエラー: "no channel access token"
 
 **原因**: Next.jsのビルド時にLINE SDKが初期化されてエラー
 
-**解決**: 遅延初期化を実装済み（\`lib/line.ts\` 参照）
+**解決**: 遅延初期化を実装済み（`lib/line.ts` 参照）
 
 ### Webhook検証エラー: 401 Unauthorized
 
 **原因**:
 1. Vercelの環境変数が未設定
-2. 環境変数がPreview環境に適用されていない
+2. Webhook URL の環境（Production / Preview）に環境変数が設定されていない
 3. 応答メッセージがONになっている
 
 **解決**:
-1. Vercel → Settings → Environment Variables で全環境にチェック
+1. Vercel → Settings → Environment Variables で、Webhook URL の環境にチェック
 2. LINE Official Account Manager で応答設定を確認
 3. チャットとWebhookをONにする
 
@@ -237,32 +247,33 @@ git push -u origin main
 
 ### "すみません、応答を生成できませんでした。"
 
-**原因**: GPT-5 nanoの推論トークンが多すぎて出力用トークンが残らない
+**原因**: 考える分のトークンが多すぎて、返事の分が残らなかった
 
 **解決**:
-1. \`max_completion_tokens: 16000\` に設定済み
-2. 会話履歴を最新1往復に制限済み
-3. それでも発生する場合は、さらにトークン数を増やす
+1. 考える量（`OPENAI_REASONING_EFFORT`）を下げる
+2. `max_completion_tokens: 16000` に設定済み（必要なら増やす）
+3. 会話履歴を最新1往復に制限済み
 
-### GPT-5 nano パラメータエラー
+### モデルのパラメータエラー
 
 **エラー例**:
-- "max_tokens is not supported" → \`max_completion_tokens\` を使用
+- 考える量に `minimal` を指定してエラーになる → `OPENAI_REASONING_EFFORT` を `low` か `none` にする
+- "max_tokens is not supported" → `max_completion_tokens` を使用
 - "temperature does not support 0.7" → temperatureパラメータを削除
 
-**解決**: 実装済み（\`lib/openai.ts\` 参照）
+**解決**: 実装済み（`lib/openai.ts` 参照）
 
 ### ChatGPTが応答しない
 
 1. OpenAI APIキーが正しいか確認
 2. OpenAIの使用量制限を確認
    - https://platform.openai.com/usage
-3. Vercelのログでエラーメッセージを確認
-4. GPT-5 nanoモデルが利用可能か確認
+3. Vercelのログでエラーメッセージを確認（`[OpenAI]` で検索）
+4. `OPENAI_MODEL` のモデルが廃止されていないか確認
 
 ### 画像認識が動かない
 
-1. GPT-5 nanoが画像認識に対応しているか確認
+1. 使っているモデルが画像入力に対応しているか確認（gpt-6-luna は対応）
 2. 画像サイズが大きすぎないか確認（5MB以下推奨）
 3. Vercelのログでエラーを確認
 
@@ -280,17 +291,16 @@ git push -u origin main
 
 ## 📚 参考情報
 
-### GPT-5 nano について
+### GPT-6 Luna について
 
-- 推論専用モデル
-- 内部で「考える」プロセスがある
-- 大量の推論トークンを消費
-- \`max_completion_tokens\` を大きく設定する必要がある
-- temperatureはデフォルト値(1)のみサポート
+- 答える前に「考える」推論モデル
+- 考える量は `OPENAI_REASONING_EFFORT` で変更（`none` / `low` / `medium` / `high`、デフォルト: `low`）
+- 画像の入力に対応
+- このコードでは temperature を指定していません
 
 ### デバッグ方法
 
-Vercel Logs でリアルタイム確認:
+Vercel Logs でリアルタイム確認（`[OpenAI]` で検索するとエラーの原因が分かります）:
 ```
 https://vercel.com/your-project/logs
 ```
